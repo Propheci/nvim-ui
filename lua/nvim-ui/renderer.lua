@@ -1,7 +1,17 @@
 -- Renderer: walks a component tree depth-first into flat lines + decoration
 -- tables + a line->component index. There is no diffing; each render rebuilds
--- everything. The index is what lets interaction code ask "what object is under
--- the cursor?" without parsing buffer text.
+-- everything it is given. The index is what lets interaction code ask "what
+-- object is under the cursor?" without parsing buffer text.
+--
+-- Block-level nodes (a `col`, or a `row`/`text` that is its own line) may carry
+-- decoration options, drawn as extmarks on the first line the node emits:
+--
+--   virt_text        = { { "text", "Group" }, ... }   -- after the line
+--   virt_text_pos    = "eol" | "right_align" | "inline" | "overlay"
+--   virt_lines_above = { { { "text", "Group" }, ... }, ... }  -- lines above
+--   virt_lines       = { { { "text", "Group" }, ... }, ... }  -- lines below
+--
+-- Decoration options are not inherited by children.
 
 local Renderer = {}
 Renderer.__index = Renderer
@@ -13,6 +23,7 @@ function Renderer.new(layout)
       lines = {}, -- string[]
       highlights = {}, -- { line(0-based), col_start, col_end, group }
       line_highlights = {}, -- { line(0-based), group }
+      decorations = {}, -- { line(0-based), virt_text?, virt_text_pos?, virt_lines?, virt_lines_above? }
     },
     index = {}, -- line(1-based) -> innermost component on that line
   }, Renderer)
@@ -69,9 +80,24 @@ function Renderer:emit_line(text, spans, node)
   self.index[line_no] = node
 end
 
+-- Record `node`'s decoration options on `line` (0-based), if it has any.
+function Renderer:decorate(node, line)
+  local o = node.options
+  if o.virt_text or o.virt_lines or o.virt_lines_above then
+    self.out.decorations[#self.out.decorations + 1] = {
+      line = line,
+      virt_text = o.virt_text,
+      virt_text_pos = o.virt_text_pos,
+      virt_lines = o.virt_lines,
+      virt_lines_above = o.virt_lines_above,
+    }
+  end
+end
+
 -- Render a block-level node: `col` recurses; `row`/`text` emit a line.
 function Renderer:block(node, parent)
   node.parent = parent
+  local first = #self.out.lines
   if node.tag == "col" then
     for _, child in ipairs(node.children) do
       self:block(child, node)
@@ -79,6 +105,9 @@ function Renderer:block(node, parent)
   else
     local text, spans = self:inline(node, parent)
     self:emit_line(text, spans, node)
+  end
+  if #self.out.lines > first then
+    self:decorate(node, first)
   end
 end
 
