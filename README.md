@@ -109,3 +109,7 @@ nvim --headless --clean -l tests/smoke.lua
 ## Credits
 
 The component DSL is a small port of the component system in [Neogit](https://github.com/NeogitOrg/neogit).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
